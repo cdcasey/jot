@@ -130,6 +130,12 @@ func LoadFrom(yamlPath string) *Config {
 	cfg.LLMProvider = mc.Provider
 	cfg.LLMModel = mc.Model
 	cfg.LLMBaseURL = mc.BaseURL
+	// OLLAMA_BASE_URL overrides an ollama model's YAML base_url. In Docker,
+	// "localhost" is the container itself, so compose points this at
+	// host.docker.internal while config.yaml stays usable for native runs.
+	if v := os.Getenv("OLLAMA_BASE_URL"); v != "" && mc.Provider == "ollama" {
+		cfg.LLMBaseURL = v
+	}
 	cfg.LLMTemperature = mc.Temperature
 	cfg.LLMAPIKey = resolveAPIKey(mc.Provider)
 

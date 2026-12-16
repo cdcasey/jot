@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"fmt"
@@ -34,6 +35,12 @@ func Open(path string) (*DB, error) {
 		return nil, fmt.Errorf("running data migrations: %w", err)
 	}
 	return d, nil
+}
+
+// Ping reports whether the database is reachable. Used by the web UI's
+// /healthz endpoint (and through it, the Docker HEALTHCHECK).
+func (d *DB) Ping(ctx context.Context) error {
+	return d.conn.PingContext(ctx)
 }
 
 func (d *DB) Close() error {
