@@ -151,7 +151,7 @@ TZ=America/Chicago   # the scheduler's cron runs in this zone; without it, UTC
 
 ### 3. Import the existing database (once)
 
-With the native Jot stopped, copy `data.db` into the volume using SQLite's backup (which folds in any leftover `-wal`), owned by the container's `nonroot` user:
+The `jot-data` volume is created by hand, not by compose (it's marked `external` in `compose.yaml`), so this step is required even for a fresh start. With the native Jot stopped, copy `data.db` into the volume using SQLite's backup (which folds in any leftover `-wal`), owned by the container's `nonroot` user:
 
 ```sh
 docker volume create jot-data
@@ -159,7 +159,7 @@ docker run --rm -v jot-data:/data -v "$PWD":/src alpine:3 \
   sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /src/data.db ".backup /data/jot.db" && chown -R 65532:65532 /data'
 ```
 
-Skip this step to start with an empty database.
+To start with an empty database instead, run only `docker volume create jot-data`.
 
 ### 4. Build and start
 
@@ -196,7 +196,7 @@ Open `https://cerebro.meteor-solfeggio.ts.net:8444` from another tailnet device.
 git pull && docker compose up -d --build
 ```
 
-Migrations run on start. Data survives `docker compose down`; **`down -v` deletes the volume**. Reboots are covered by `restart: unless-stopped` plus OrbStack starting at login (see wordler's README for auto-login).
+Migrations run on start. Data survives `docker compose down`, and because the volume is external, even `down -v` leaves it in place. Only `docker volume rm jot-data` deletes it. Reboots are covered by `restart: unless-stopped` plus OrbStack starting at login (see wordler's README for auto-login).
 
 ### Backups
 

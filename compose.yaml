@@ -25,5 +25,9 @@ services:
     restart: unless-stopped
 
 volumes:
+  # Created once by hand (README step 3), so the one-time data.db import can
+  # fill it before Jot first starts. `external` tells compose to use it as-is
+  # rather than warn that it didn't create it; `docker compose down -v` also
+  # leaves it alone, which protects the database.
   jot-data:
-    name: jot-data # unprefixed, so the README backup commands work as-is
+    external: true
