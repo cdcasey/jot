@@ -124,6 +124,92 @@ application-level login**; access control is delegated to the network layer. Bin
 to loopback or a Tailscale interface and rely on Tailscale ACLs; do not bind to a
 public interface (e.g. `WEB_ADDR=0.0.0.0`) without putting protection in front of it.
 
+## Deploying to the Mac mini (Docker)
+
+The mini runs OrbStack, Tailscale and Caddy on the host, same as wordler and WatchWhat. Jot listens on `127.0.0.1:8082` (wordler has 8080, WatchWhat 8081), and Caddy terminates TLS on the mini's tailnet name and proxies to it. Nothing is exposed on the LAN, which matters because the web UI has no auth.
+
+Data goes in the `jot-data` named volume, not a bind-mounted folder: a bind mount goes through OrbStack's file sharing, which makes SQLite's WAL locking unreliable. `config.yaml` *is* bind-mounted read-only, so you can switch models by editing it and running `docker compose restart`.
+
+### 1. Stop the native Jot first
+
+Only one Jot may run at a time: two would both answer Discord DMs and both fire every schedule. Stop the `./jot` you run in a terminal (Ctrl+C), and remove the old LaunchAgent so it can't start again:
+
+```sh
+launchctl bootout gui/$(id -u)/com.jot.agent
+mv ~/Library/LaunchAgents/com.jot.agent.plist ~/Library/LaunchAgents/com.jot.agent.plist.disabled
+```
+
+### 2. `.env` and `config.yaml`
+
+Your existing `.env` works as-is; compose overrides `DATABASE_PATH`, `WEB_ADDR` and `WEB_PORT` inside the container. Add:
+
+```sh
+TZ=America/Chicago   # the scheduler's cron runs in this zone; without it, UTC
+```
+
+`config.yaml` needs no change for Ollama: compose sets `OLLAMA_BASE_URL=http://host.docker.internal:11434/v1`, which overrides an ollama model's `base_url` (inside the container, `localhost` is the container).
+
+### 3. Import the existing database (once)
+
+The `jot-data` volume is created by hand, not by compose (it's marked `external` in `compose.yaml`), so this step is required even for a fresh start. With the native Jot stopped, copy `data.db` into the volume using SQLite's backup (which folds in any leftover `-wal`), owned by the container's `nonroot` user:
+
+```sh
+docker volume create jot-data
+docker run --rm -v jot-data:/data -v "$PWD":/src alpine:3 \
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /src/data.db ".backup /data/jot.db" && chown -R 65532:65532 /data'
+```
+
+To start with an empty database instead, run only `docker volume create jot-data`.
+
+### 4. Build and start
+
+```sh
+docker compose up -d --build
+docker compose ps                      # wait for "(healthy)", about 10s
+curl -s http://127.0.0.1:8082/healthz  # → ok
+docker compose logs -f jot             # "bot is running"
+```
+
+### 5. Caddy (only for the web UI)
+
+Discord needs no inbound traffic: the bot connects out to Discord's gateway. Caddy is only needed to reach the kanban/habit web UI from other tailnet devices. Jot's pages, htmx requests and static assets use root-relative URLs (`/static/...`, `/things/move`), so like WatchWhat it gets its own port rather than a path prefix. In `/opt/homebrew/etc/Caddyfile`:
+
+```caddyfile
+# Jot: served from the root on its own port, like WatchWhat
+cerebro.meteor-solfeggio.ts.net:8444 {
+	reverse_proxy 127.0.0.1:8082
+}
+```
+
+Then:
+
+```sh
+caddy validate --config /opt/homebrew/etc/Caddyfile
+sudo brew services restart caddy
+```
+
+Open `https://cerebro.meteor-solfeggio.ts.net:8444` from another tailnet device.
+
+### Upgrading
+
+```sh
+git pull && docker compose up -d --build
+```
+
+Migrations run on start. Data survives `docker compose down`, and because the volume is external, even `down -v` leaves it in place. Only `docker volume rm jot-data` deletes it. Reboots are covered by `restart: unless-stopped` plus OrbStack starting at login (see wordler's README for auto-login).
+
+### Backups
+
+Don't copy `jot.db` alone while Jot runs; recent writes may be in the WAL. Use SQLite's online backup from a throwaway container:
+
+```sh
+mkdir -p backups
+docker run --rm -v jot-data:/data -v "$PWD/backups":/backup alpine:3 \
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/jot.db ".backup /backup/jot-$(date +%F).db"'
+```
+
+**Restore:** `docker compose stop`, replace `jot.db` in the volume (delete any `jot.db-wal`/`-shm`, `chown 65532:65532`), `docker compose start`.
+
 ## What it can do
 
 - **Things** — track anything with status, priority, tags, and due dates

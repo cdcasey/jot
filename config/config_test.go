@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -228,6 +229,43 @@ func TestResolveAPIKey(t *testing.T) {
 			got := resolveAPIKey(tt.provider)
 			if got != tt.envVal {
 				t.Errorf("resolveAPIKey(%q) = %q, want %q", tt.provider, got, tt.envVal)
+			}
+		})
+	}
+}
+
+func TestLoadFrom_OllamaBaseURLOverride(t *testing.T) {
+	yaml := `
+models:
+  local:
+    provider: ollama
+    model: llama3.1
+    base_url: http://localhost:11434/v1
+  cloud:
+    provider: anthropic
+    model: claude-sonnet-4-20250514
+    base_url: https://example.invalid
+active_model: %s
+`
+	tests := []struct {
+		name   string
+		active string
+		env    string
+		want   string
+	}{
+		{"ollama, no override keeps YAML", "local", "", "http://localhost:11434/v1"},
+		{"ollama, env overrides YAML", "local", "http://host.docker.internal:11434/v1", "http://host.docker.internal:11434/v1"},
+		{"non-ollama ignores override", "cloud", "http://host.docker.internal:11434/v1", "https://example.invalid"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearLLMEnv(t)
+			if tt.env != "" {
+				t.Setenv("OLLAMA_BASE_URL", tt.env)
+			}
+			cfg := LoadFrom(writeYAML(t, fmt.Sprintf(yaml, tt.active)))
+			if cfg.LLMBaseURL != tt.want {
+				t.Errorf("LLMBaseURL = %q, want %q", cfg.LLMBaseURL, tt.want)
 			}
 		})
 	}

@@ -5,6 +5,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -61,8 +62,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /", s.handleBoard)
 	mux.HandleFunc("GET /habits", s.handleHabits)
 	mux.HandleFunc("POST /things/move", s.handleMove)
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
 
 	return mux
+}
+
+// handleHealthz returns 200 "ok" when the database is reachable and 503
+// otherwise. The Docker HEALTHCHECK hits it via `jot healthcheck`.
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := s.db.Ping(ctx); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprintln(w, "unavailable")
+		return
+	}
+	fmt.Fprintln(w, "ok")
 }
 
 // --- view models ---

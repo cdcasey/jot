@@ -1,0 +1,17 @@
+.git
+.claude
+.crush
+.idea
+openspec
+bin/
+tmp/
+jot
+agent
+*.db
+*.db-*
+.env
+config.yaml
+Dockerfile
+.dockerignore
+compose.yaml
+PLAN2.md
